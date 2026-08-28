@@ -51,8 +51,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert run(tmp, "test", h5).returncode == 0
     assert run(tmp, "perm", h5, "--permutation_seed", "7").returncode == 0
 
-    # the validator reads pcas.tsv with read.table(header=TRUE): N header names,
-    # N+1 data fields, first column promoted to row.names.
+    # same layout src/writers.py gives every other PCA arm: a "cell_id" header
+    # label followed by the factor names, one data field per header field.
     emb = pd.read_csv(Path(tmp) / "test_pcas.tsv", sep="\t", index_col=0)
     assert list(emb.columns) == [f"PC{i + 1}" for i in range(N_LATENT)], emb.columns
     assert list(emb.index) == cells, "rows must come back in input order"
