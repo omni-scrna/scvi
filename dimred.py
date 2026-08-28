@@ -6,35 +6,32 @@ Outputs
   {output_dir}/{name}_pcas.tsv      cells x n_latent, columns PC1..PCk
   {output_dir}/{name}_loadings.tsv  genes x n_latent, ALL NaN -- see below
 
-Same stage as the PCA arms, not a PCA: it is a dimensionality reduction that
+For now, same stage as the PCA arms: dimensionality reduction that
 feeds NNG through pcas_tsv, so the factors are named PC1..PCk and everything
 downstream (NNG, the metrics stages, validators/five-pca) reads it unchanged.
-Same trick pc-rcppml-nmf already uses.
+Same topology pc-rcppml-nmf uses.
 
 INPUT MUST BE COUNTS
 --------------------
 scVI's likelihood is negative-binomial over UMI counts and it does its own
-library-size handling inside the model, so feeding it log1pCP10k is not a
-worse arm, it is a wrong one. The PCA stage's only input is
-`normalized_selected_h5`, so the counts have to arrive through it: pair this
-module with a NORM arm that passes counts through (`nr-counts`, flavor
-`counts`) and a FEAT arm that selects on counts (`pearson_residuals`). The
-guard in load_counts() enforces that rather than trusting the wiring -- an
-`exclude:` typo would otherwise silently produce a plausible-looking embedding.
+library-size handling inside the mode.  The PCA stage's only input is
+`normalized_selected_h5`, so the counts have to arrive through it: one option
+is to pair this module with a NORM arm that passes counts through (`nr-counts`,
+flavor `counts`) and a FEAT arm that selects on counts (`pearson_residuals`). The
+guard in load_counts() enforces that so that an error in `exclude:` does not
+produce a wrong embedding.
 
-WHY NOT ADD `rawdata_h5ad` TO THE PCA STAGE INSTEAD: inputs are stage-level in
-api 0.4.0, so every sibling PCA module (scanpy, scrapper, irlba, rcppml,
-onlinepca.jl, rapids) would have to grow the flag or die on an unrecognised
-argument. One NORM flavor is a two-line diff instead.
+A better option is to have a DIMR stage that takes raw inputs after
+qc/filtering.
 
-LOADINGS ARE NaN
+LOADINGS shape
 ----------------
 The PCA stage declares loadings_tsv, and scVI has no linear gene->factor map
 to put in it (the decoder is a nonlinear MLP). The file is written with the
 right shape and NaN values so a consumer that actually needs loadings (INTG8)
 fails on the numbers instead of silently using zeros. If gene loadings are
 ever wanted from this family, the answer is scvi.model.LinearSCVI, which is a
-different arm, not a flag on this one.
+different variant, not a flag on this one.
 """
 
 import argparse
@@ -66,7 +63,7 @@ def parse_args():
     p.add_argument("--max_epochs", type=int, required=True,
                    help="training epochs; scvi's own default is min(round(20000/n_cells*400), 400)")
     p.add_argument("--random_seed", type=int, required=True,
-                   help="scvi.settings.seed -- torch, numpy and the train/val split")
+                   help="scvi.settings.seed for torch, numpy and the train/val split")
     # Same convention as the scanpy fork's knn.py and sc3s' cluster.py: shuffle
     # the rows, 0 = identity. It is live here in a way it is not for arpack PCA:
     # cell order sets minibatch composition, so SGD walks a different path.
