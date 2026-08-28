@@ -32,4 +32,9 @@ arpack PCA this matters, because order sets minibatch composition. Rows
 are restored to input order before writing, so the axis does not compound with
 NNG's.
 
-`python tests/smoke.py` runs both the contract and the counts guard.
+## Env
+
+`pixi.toml` is where the deps get bumped; `pixi run export-env` regenerates
+`envs/scvi.yml`, which is copied verbatim into the plan's `envs/scvi.yml` (the
+file the benchmark pins). `pixi run test` runs `tests/smoke.py`, which covers
+the output contract, the permutation round-trip and the counts guard.
