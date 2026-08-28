@@ -1,6 +1,6 @@
 # scVI dimensionality reduction module
 
-PCA-stage arm for [split-stages-plan](https://github.com/omni-scrna/split-stages-plan):
+Dimensionality reduction stage for [split-stages-plan](https://github.com/omni-scrna/split-stages-plan):
 trains an scVI VAE and writes its latent representation where the PCA arms write
 their scores, so NNG and everything below it read it unchanged.
 
@@ -10,9 +10,8 @@ their scores, so NNG and everything below it read it unchanged.
               [--permutation_seed 0]
 
 Outputs `{name}_pcas.tsv` (cells x n_latent, columns PC1..PCk) and
-`{name}_loadings.tsv` (genes x n_latent, all NaN -- scVI's decoder is a
-nonlinear MLP and has no linear loadings; use `LinearSCVI` as a separate arm if
-they are ever wanted).
+`{name}_loadings.tsv` (genes x n_latent, all NaN; scVI's decoder is a
+nonlinear MLP and has no linear loadings)
 
 ## The input has to be counts
 
@@ -23,16 +22,13 @@ input is `normalized_selected_h5`, so the counts must come down that pipe:
     FEAT  fe-scanpy  (flavor: pearson_residuals -- selects on counts)
     PCA   dr-scvi
 
-`load_counts()` refuses non-integer input rather than trusting the `exclude:`
-wiring. Adding `rawdata_h5ad` to the PCA stage instead would have forced the
-flag onto all six sibling PCA modules, since inputs are stage-level in api
-0.4.0.
+`load_counts()` refuses non-integer input rather than just trusting `exclude:`.
 
 ## Determinism
 
 `--random_seed` goes to `scvi.settings.seed` (torch, numpy, and the train/val
-split). `--permutation_seed` shuffles cell order before training -- unlike
-arpack PCA this is a live axis, because order sets minibatch composition. Rows
+split). `--permutation_seed` shuffles cell order before training. Unlike
+arpack PCA this matters, because order sets minibatch composition. Rows
 are restored to input order before writing, so the axis does not compound with
 NNG's.
 
