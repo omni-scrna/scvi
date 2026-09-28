@@ -1,28 +1,23 @@
 # scVI dimensionality reduction module
 
-Dimensionality reduction stage for [split-stages-plan](https://github.com/omni-scrna/split-stages-plan):
-trains an scVI VAE and writes its latent representation where the PCA arms write
-their scores, so NNG and everything below it read it unchanged.
+RDIMR (raw dimensionality reduction) stage for
+[split-stages-plan](https://github.com/omni-scrna/split-stages-plan): trains an
+scVI VAE on raw counts and writes its latent representation as an embedding,
+so NNG and everything below it read it like any PCA arm.
 
     dimred.py --output_dir DIR --name NAME \
+              --rawdata_h5ad FILE --filtered_cellids FILE \
               --normalized_selected_h5 FILE \
               --n_latent 10 --max_epochs 400 --random_seed 42 \
               [--permutation_seed 0]
 
-Outputs `{name}_pcas.tsv` (cells x n_latent, columns PC1..PCk) and
+Counts come from `layers['counts']` of `rawdata_h5ad`, restricted to the cells
+in `filtered_cellids` and the genes of `normalized_selected_h5` (FEAT's
+selection; its values are not used). Non-integer counts are refused.
+
+Outputs `{name}_embedding.tsv` (cells x n_latent, columns PC1..PCk) and
 `{name}_loadings.tsv` (genes x n_latent, all NaN; scVI's decoder is a
-nonlinear MLP and has no linear loadings)
-
-## The input has to be counts
-
-scVI's likelihood is negative-binomial over UMI counts. The PCA stage's only
-input is `normalized_selected_h5`, so the counts must come down that pipe:
-
-    NORM  nr-counts  (flavor: counts, a passthrough)
-    FEAT  fe-scanpy  (flavor: pearson_residuals -- selects on counts)
-    PCA   dr-scvi
-
-`load_counts()` refuses non-integer input rather than just trusting `exclude:`.
+nonlinear MLP and has no linear loadings).
 
 ## Determinism
 

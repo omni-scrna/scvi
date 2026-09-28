@@ -1,32 +1,24 @@
 #!/usr/bin/env python3
-"""PCA-stage module: scVI latent representation (scvi-tools).
+"""RDIMR-stage module: scVI latent representation (scvi-tools).
 
 Outputs
 -------
-  {output_dir}/{name}_pcas.tsv      cells x n_latent, columns PC1..PCk
-  {output_dir}/{name}_loadings.tsv  genes x n_latent, ALL NaN -- see below
+  {output_dir}/{name}_embedding.tsv  cells x n_latent, columns PC1..PCk
+  {output_dir}/{name}_loadings.tsv   genes x n_latent, ALL NaN -- see below
 
-For now, same stage as the PCA arms: dimensionality reduction that
-feeds NNG through pcas_tsv, so the factors are named PC1..PCk and everything
-downstream (NNG, the metrics stages, validators/five-pca) reads it unchanged.
-Same topology pc-rcppml-nmf uses.
+RDIMR is the stage for count-likelihood methods: scVI's likelihood is
+negative-binomial over UMI counts and it does its own library-size handling,
+so it reads layers['counts'] from rawdata_h5ad. Cells come from
+filtered_cellids, genes from the gene ids of normalized_selected_h5 (FEAT's
+selection; its values are ignored). load_counts() refuses non-integer input so
+a DATA module that stores something else in layers['counts'] fails loudly.
 
-INPUT MUST BE COUNTS
---------------------
-scVI's likelihood is negative-binomial over UMI counts and it does its own
-library-size handling inside the mode.  The PCA stage's only input is
-`normalized_selected_h5`, so the counts have to arrive through it: one option
-is to pair this module with a NORM arm that passes counts through (`nr-counts`,
-flavor `counts`) and a FEAT arm that selects on counts (`pearson_residuals`). The
-guard in load_counts() enforces that so that an error in `exclude:` does not
-produce a wrong embedding.
-
-A better option is to have a DIMR stage that takes raw inputs after
-qc/filtering.
+The factors are named PC1..PCk so everything downstream (NNG, the metrics
+stages, validators) reads the embedding unchanged.
 
 LOADINGS shape
 ----------------
-The PCA stage declares loadings_tsv, and scVI has no linear gene->factor map
+The stage declares loadings_tsv, and scVI has no linear gene->factor map
 to put in it (the decoder is a nonlinear MLP). The file is written with the
 right shape and NaN values so a consumer that actually needs loadings (INTG8)
 fails on the numbers instead of silently using zeros. If gene loadings are
@@ -35,6 +27,7 @@ different variant, not a flag on this one.
 """
 
 import argparse
+import gzip
 import sys
 from pathlib import Path
 
@@ -53,11 +46,11 @@ from obkit.logger import init_logger  # noqa: E402
 
 def parse_args():
     # We own the parser; src/common/cli injects the shared contract (base args +
-    # the PCA stage I/O from common/schema). Method params are hand-rolled and
+    # the RDIMR stage I/O from common/schema). Method params are hand-rolled and
     # required, so a run is reproducible from its invocation line.
     p = argparse.ArgumentParser(description="scVI dimensionality reduction module")
     cli.add_base_args(p)           # --output_dir, --name
-    cli.add_stage_args(p, "PCA")   # --normalized_selected_h5
+    cli.add_stage_args(p, "RDIMR")  # --rawdata_h5ad, --filtered_cellids, --normalized_selected_h5
     p.add_argument("--n_latent", type=int, required=True,
                    help="latent dimensions (>= 10: validators/five-pca wants 10 columns)")
     p.add_argument("--max_epochs", type=int, required=True,
@@ -74,32 +67,41 @@ def parse_args():
     return p.parse_args()
 
 
-def load_counts(h5_path):
-    """TENx-style h5 (genes x cells, CSC) -> AnnData (cells x genes, CSR)."""
-    with h5py.File(h5_path, "r") as h5:
-        g = h5["matrix"]
-        X = sp.csc_matrix((g["data"][:], g["indices"][:], g["indptr"][:]),
-                          shape=tuple(g["shape"][:]))
-        genes = g["genes"][:].astype(str)
-        cells = g["barcodes"][:].astype(str)
+def load_counts(h5ad_path, cellids_path, selected_h5_path):
+    """Raw counts (cells x genes, CSR) for the filtered cells and selected genes."""
+    with gzip.open(cellids_path, "rt") as f:
+        cells = [ln.strip() for ln in f if ln.strip()]
+    with h5py.File(selected_h5_path, "r") as h5:
+        genes = h5["matrix/genes"][:].astype(str)
 
-    adata = ad.AnnData(X=X.T.tocsr())
-    adata.obs_names = cells
-    adata.var_names = genes
+    a = ad.read_h5ad(h5ad_path)
+    # DATA writes counts to layers['counts'] and leaves X empty
+    X = a.layers["counts"] if "counts" in a.layers else a.X
+    if X is None:
+        raise SystemExit(f"{h5ad_path} has neither layers['counts'] nor X")
+    for kind, want, have in (("cell", cells, a.obs_names), ("gene", genes, a.var_names)):
+        missing = set(want) - set(have)
+        if missing:
+            raise SystemExit(f"{len(missing)} {kind} ids absent from {h5ad_path}, "
+                             f"e.g. {sorted(missing)[:3]}")
+    X = sp.csr_matrix(X)[a.obs_names.get_indexer(cells)][:, a.var_names.get_indexer(genes)]
 
-    d = adata.X.data
+    d = X.data
     if d.size and not np.array_equal(d, np.rint(d)):
         raise SystemExit(
-            f"{h5_path} holds non-integer values (min {d.min():.4g}, max {d.max():.4g}): "
-            "scVI needs raw counts. Wire this module to a counts NORM arm "
-            "(flavor 'counts'), not to log1pCP10k or Pearson residuals.")
+            f"{h5ad_path} counts hold non-integer values (min {d.min():.4g}, "
+            f"max {d.max():.4g}): scVI needs raw counts.")
+    adata = ad.AnnData(X=X)
+    adata.obs_names = cells
+    adata.var_names = genes
     return adata
 
 
 def main():
     args = parse_args()
     print(f"Full command: {' '.join(sys.argv)}")
-    for k in ("output_dir", "name", "normalized_selected_h5", "n_latent",
+    for k in ("output_dir", "name", "rawdata_h5ad", "filtered_cellids",
+              "normalized_selected_h5", "n_latent",
               "max_epochs", "random_seed", "permutation_seed"):
         print(f"  {k}: {getattr(args, k)}")
 
@@ -107,7 +109,8 @@ def main():
     init_logger(str(args.output_dir))
 
     with phase("load") as attrs:
-        adata = load_counts(args.normalized_selected_h5)
+        adata = load_counts(args.rawdata_h5ad, args.filtered_cellids,
+                            args.normalized_selected_h5)
         attrs["n_cells"] = adata.n_obs
         attrs["n_genes"] = adata.n_vars
     cell_ids = np.array(adata.obs_names)
@@ -140,11 +143,11 @@ def main():
         col_names = [f"PC{i + 1}" for i in range(embedding.shape[1])]
         out = Path(args.output_dir)
         write_embeddings(Embedding(embedding, list(cell_ids), col_names),
-                         out / f"{args.name}_pcas.tsv")
+                         out / f"{args.name}_embedding.tsv")
         write_loadings(Loadings(np.full((len(gene_ids), args.n_latent), np.nan),
                                 list(gene_ids), col_names),
                        out / f"{args.name}_loadings.tsv")
-    print(f"  wrote: {out}/{args.name}_pcas.tsv (and _loadings.tsv, NaN)")
+    print(f"  wrote: {out}/{args.name}_embedding.tsv (and _loadings.tsv, NaN)")
 
 
 if __name__ == "__main__":
