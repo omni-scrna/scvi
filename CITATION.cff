@@ -1,0 +1,64 @@
+cff-version: 1.2.0
+message: "If you use this module in your publication, please cite as below, and cite scVI and scvi-tools themselves (see references)."
+type: software
+title: "scvi (omnibenchmark module)"
+abstract: |
+  scVI latent representation (scvi-tools) wrapped as an Omnibenchmark RDIMR module for split-stages-plan.
+authors:
+  - family-names: "carrillo"
+    given-names: "ben"
+    email: "ben.uzh@proton.me"
+version: "0.1.0"
+license: MIT
+url: "https://github.com/omni-scrna/scvi"
+repository-code: "https://github.com/omni-scrna/scvi"
+keywords:
+  - bioinformatics
+  - computational-biology
+  - benchmark
+  - omnibenchmark
+  - module
+references:
+  - type: article
+    title: "Deep generative modeling for single-cell transcriptomics"
+    authors:
+      - family-names: "Lopez"
+        given-names: "Romain"
+      - family-names: "Regier"
+        given-names: "Jeffrey"
+      - family-names: "Cole"
+        given-names: "Michael B."
+      - family-names: "Jordan"
+        given-names: "Michael I."
+      - family-names: "Yosef"
+        given-names: "Nir"
+    journal: "Nature Methods"
+    volume: 15
+    start: 1053
+    end: 1058
+    year: 2018
+    doi: "10.1038/s41592-018-0229-2"
+  - type: article
+    title: "A Python library for probabilistic analysis of single-cell omics data"
+    authors:
+      - family-names: "Gayoso"
+        given-names: "Adam"
+      - family-names: "Lopez"
+        given-names: "Romain"
+      - family-names: "Xing"
+        given-names: "Galen"
+      - name: "et al."
+      - family-names: "Regier"
+        given-names: "Jeffrey"
+      - family-names: "Yosef"
+        given-names: "Nir"
+    journal: "Nature Biotechnology"
+    year: 2022
+    doi: "10.1038/s41587-021-01206-w"
+  - type: software
+    title: "scvi-tools"
+    version: "1.5.0"
+    license: BSD-3-Clause
+    url: "https://github.com/scverse/scvi-tools"
+    authors:
+      - name: "Yosef Lab, Weizmann Institute of Science"
