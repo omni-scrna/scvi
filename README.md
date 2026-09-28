@@ -20,6 +20,13 @@ Outputs `{name}_embedding.tsv` (cells x n_latent, columns PC1..PCk) and
 `{name}_loadings.tsv` (genes x n_latent, all NaN; scVI's decoder is a
 nonlinear MLP and has no linear loadings).
 
+## Measured on be1
+
+omni, 4 threads, CPU, `--n_top_genes 2000 --n_latent 10 --max_epochs 400
+--random_seed 42`: 1715 cells x 2000 HVGs (of 18896 FILT genes), 2m01s wall,
+0.84 GB peak RSS. Against the 8 cell-line labels: silhouette 0.253, k-means
+(k=8) ARI 0.912; pc-scanpy (50 PCs, FEAT's 2000 genes) gives 0.265 / 0.896.
+
 ## Determinism
 
 `--random_seed` goes to `scvi.settings.seed` (torch, numpy, and the train/val
