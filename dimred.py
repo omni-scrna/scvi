@@ -6,12 +6,14 @@ Outputs
   {output_dir}/{name}_embedding.tsv  cells x n_latent, columns PC1..PCk
   {output_dir}/{name}_loadings.tsv   genes x n_latent, ALL NaN -- see below
 
-RDIMR is the stage for count-likelihood methods: scVI's likelihood is
-negative-binomial over UMI counts and it does its own library-size handling,
-so it reads layers['counts'] from rawdata_h5ad. Cells come from
-filtered_cellids, genes from the gene ids of normalized_selected_h5 (FEAT's
-selection; its values are ignored). load_counts() refuses non-integer input so
-a DATA module that stores something else in layers['counts'] fails loudly.
+RDIMR is the stage for methods that take raw counts and do their own
+normalization. scVI's likelihood is negative-binomial over UMI counts and it
+handles library size inside the model, so it reads layers['counts'] from
+rawdata_h5ad for the cells and genes FILT kept. Gene selection is the
+module's own: seurat_v3 HVGs on those counts (--n_top_genes), which is
+scvi-tools' recipe and needs no NORM stage. load_counts() refuses non-integer
+input so a DATA module that stores something else in layers['counts'] fails
+loudly.
 
 The factors are named PC1..PCk so everything downstream (NNG, the metrics
 stages, validators) reads the embedding unchanged.
@@ -32,9 +34,9 @@ import sys
 from pathlib import Path
 
 import anndata as ad
-import h5py
 import numpy as np
 import scipy.sparse as sp
+import scanpy as sc
 import scvi
 
 sys.path.insert(0, str(Path(__file__).parent / "src"))  # vendored `common` (src/common) + module-local writers
@@ -50,9 +52,11 @@ def parse_args():
     # required, so a run is reproducible from its invocation line.
     p = argparse.ArgumentParser(description="scVI dimensionality reduction module")
     cli.add_base_args(p)           # --output_dir, --name
-    cli.add_stage_args(p, "RDIMR")  # --rawdata_h5ad, --filtered_cellids, --normalized_selected_h5
+    cli.add_stage_args(p, "RDIMR")  # --rawdata_h5ad, --filtered_cellids, --filtered_featureids
     p.add_argument("--n_latent", type=int, required=True,
                    help="latent dimensions (>= 10: validators/five-pca wants 10 columns)")
+    p.add_argument("--n_top_genes", type=int, required=True,
+                   help="seurat_v3 HVGs to train on; 0 = all FILT-kept genes")
     p.add_argument("--max_epochs", type=int, required=True,
                    help="training epochs; scvi's own default is min(round(20000/n_cells*400), 400)")
     p.add_argument("--random_seed", type=int, required=True,
@@ -67,12 +71,14 @@ def parse_args():
     return p.parse_args()
 
 
-def load_counts(h5ad_path, cellids_path, selected_h5_path):
-    """Raw counts (cells x genes, CSR) for the filtered cells and selected genes."""
-    with gzip.open(cellids_path, "rt") as f:
-        cells = [ln.strip() for ln in f if ln.strip()]
-    with h5py.File(selected_h5_path, "r") as h5:
-        genes = h5["matrix/genes"][:].astype(str)
+def read_ids(path):
+    with gzip.open(path, "rt") as f:
+        return [ln.strip() for ln in f if ln.strip()]
+
+
+def load_counts(h5ad_path, cellids_path, featureids_path):
+    """Raw counts (cells x genes, CSR) for the cells and genes FILT kept."""
+    cells, genes = read_ids(cellids_path), read_ids(featureids_path)
 
     a = ad.read_h5ad(h5ad_path)
     # DATA writes counts to layers['counts'] and leaves X empty
@@ -101,7 +107,7 @@ def main():
     args = parse_args()
     print(f"Full command: {' '.join(sys.argv)}")
     for k in ("output_dir", "name", "rawdata_h5ad", "filtered_cellids",
-              "normalized_selected_h5", "n_latent",
+              "filtered_featureids", "n_top_genes", "n_latent",
               "max_epochs", "random_seed", "permutation_seed"):
         print(f"  {k}: {getattr(args, k)}")
 
@@ -110,9 +116,15 @@ def main():
 
     with phase("load") as attrs:
         adata = load_counts(args.rawdata_h5ad, args.filtered_cellids,
-                            args.normalized_selected_h5)
+                            args.filtered_featureids)
         attrs["n_cells"] = adata.n_obs
         attrs["n_genes"] = adata.n_vars
+
+    if args.n_top_genes and args.n_top_genes < adata.n_vars:
+        with phase("hvg") as attrs:
+            sc.pp.highly_variable_genes(adata, flavor="seurat_v3",
+                                        n_top_genes=args.n_top_genes, subset=True)
+            attrs["n_genes"] = adata.n_vars
     cell_ids = np.array(adata.obs_names)
     gene_ids = np.array(adata.var_names)
     print(f"  matrix (cells x genes): {adata.shape}")

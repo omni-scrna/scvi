@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end smoke test: synthesise the three RDIMR inputs (raw-count h5ad,
-gzipped cell ids, TENx h5 of selected genes), run dimred.py, check the output
-contract, the permutation convention, and that non-integer counts are refused.
+gzipped cell and feature ids), run dimred.py, check the output contract, the
+HVG subset, the permutation convention, and that non-integer counts are refused.
 Run from the module root: python tests/smoke.py
 """
 
@@ -12,29 +12,20 @@ import tempfile
 from pathlib import Path
 
 import anndata as ad
-import h5py
 import numpy as np
 import pandas as pd
 from scipy import sparse
 
-N_CELLS, N_GENES, N_LATENT = 120, 60, 10
+N_CELLS, N_GENES, N_LATENT, N_HVG = 120, 60, 10, 30
 rng = np.random.default_rng(0)
 counts = rng.negative_binomial(2, 0.3, size=(N_CELLS, N_GENES))
 cells = [f"cell{i}" for i in range(N_CELLS)]
 genes = [f"gene{j}" for j in range(N_GENES)]
 
 
-def write_h5(path, X):
-    m = sparse.csc_matrix(X.T)  # genes x cells, as FEAT writes it
-    s = h5py.string_dtype(encoding="utf-8")
-    with h5py.File(path, "w") as f:
-        g = f.create_group("matrix")
-        g.create_dataset("data", data=m.data)
-        g.create_dataset("indices", data=m.indices)
-        g.create_dataset("indptr", data=m.indptr)
-        g.create_dataset("shape", data=np.asarray(m.shape, dtype=np.int64))
-        g.create_dataset("genes", data=np.asarray(genes, dtype=object), dtype=s)
-        g.create_dataset("barcodes", data=np.asarray(cells, dtype=object), dtype=s)
+def write_ids(path, ids):
+    with gzip.open(path, "wt") as f:
+        f.write("\n".join(ids) + "\n")
 
 
 def write_inputs(tmp, X, tag):
@@ -47,17 +38,17 @@ def write_inputs(tmp, X, tag):
     full[:N_CELLS, :N_GENES] = X
     a.layers["counts"] = sparse.csr_matrix(full)
     a.write_h5ad(tmp / f"{tag}.h5ad")
-    write_h5(tmp / "selected.h5", np.log1p(counts))  # values ignored, genes used
-    with gzip.open(tmp / "cellids.txt.gz", "wt") as f:
-        f.write("\n".join(cells) + "\n")
+    write_ids(tmp / "cellids.txt.gz", cells)
+    write_ids(tmp / "featureids.txt.gz", genes)
 
 
-def run(tmp, name, tag, *extra):
+def run(tmp, name, tag, *extra, n_top_genes=0):
     return subprocess.run([sys.executable, "dimred.py",
                            "--output_dir", tmp, "--name", name,
                            "--rawdata_h5ad", str(tmp / f"{tag}.h5ad"),
                            "--filtered_cellids", str(tmp / "cellids.txt.gz"),
-                           "--normalized_selected_h5", str(tmp / "selected.h5"),
+                           "--filtered_featureids", str(tmp / "featureids.txt.gz"),
+                           "--n_top_genes", str(n_top_genes),
                            "--n_latent", str(N_LATENT), "--max_epochs", "2",
                            "--random_seed", "42", *extra],
                           capture_output=True, text=True)
@@ -69,6 +60,8 @@ with tempfile.TemporaryDirectory() as t:
     r = run(tmp, "test", "good")
     assert r.returncode == 0, r.stderr
     assert run(tmp, "perm", "good", "--permutation_seed", "7").returncode == 0
+    r = run(tmp, "hvg", "good", n_top_genes=N_HVG)
+    assert r.returncode == 0, r.stderr
 
     # same layout src/writers.py gives every other PCA arm: a "cell_id" header
     # label followed by the factor names, one data field per header field.
@@ -83,6 +76,9 @@ with tempfile.TemporaryDirectory() as t:
     load = pd.read_csv(Path(tmp) / "test_loadings.tsv", sep="\t", index_col=0)
     assert list(load.index) == genes
     assert load.isna().all().all(), "loadings are declared NaN, not zeros"
+
+    hvg = pd.read_csv(tmp / "hvg_loadings.tsv", sep="\t", index_col=0)
+    assert len(hvg) == N_HVG and set(hvg.index) <= set(genes), hvg.index
 
     # the guard: log1p'd input must be refused, not quietly modelled
     write_inputs(tmp, np.log1p(counts), "bad")

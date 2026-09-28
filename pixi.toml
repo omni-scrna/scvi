@@ -18,11 +18,11 @@ scvi-tools = ">=1.5,<1.6"
 # already serialize on, and the solver would otherwise pull a ~3GB CUDA stack
 # for a module that passes accelerator="cpu".
 pytorch-cpu = ">=2.13,<3"
-h5py = ">=3.16,<4"
 anndata = ">=0.13,<0.14"
 scipy = ">=1.17,<2"
 numpy = ">=2.5,<3"
 polars = ">=1,<2"        # src/writers.py
+scanpy = ">=1.12,<2"     # seurat_v3 HVG selection
 pandas = ">=2,<3"        # tests/smoke.py only
 
 # env for quick dev tasks - avoid the regular deps
@@ -39,3 +39,5 @@ dev = { features = ["dev"], no-default-feature = true }
 
 [pypi-dependencies]
 obkit = ">=0.0.3, <0.0.4"   # phase logging, same pin as the rapids module
+# seurat_v3 HVG needs it; conda-forge has no py3.14 build, PyPI has the wheel
+scikit-misc = ">=0.5.2, <0.6"
