@@ -3,8 +3,8 @@
 
 Outputs
 -------
-  {output_dir}/{name}_embedding.tsv  cells x n_latent, columns PC1..PCk
-  {output_dir}/{name}_loadings.tsv   genes x n_latent, ALL NaN -- see below
+  embedding_tsv  cells x n_latent, columns PC1..PCk
+  loadings_tsv   genes x n_latent, ALL NaN -- see below
 
 RDIMR is the stage for methods that take raw counts and do their own
 normalization. scVI's likelihood is negative-binomial over UMI counts and it
@@ -28,7 +28,6 @@ ever wanted from this family, the answer is scvi.model.LinearSCVI, which is a
 different variant, not a flag on this one.
 """
 
-import argparse
 import gzip
 import sys
 from pathlib import Path
@@ -38,37 +37,31 @@ import numpy as np
 import scipy.sparse as sp
 import scanpy as sc
 import scvi
+from obkit import cli
+from obkit.logger import init_logger, phase
 
-sys.path.insert(0, str(Path(__file__).parent / "src"))  # vendored `common` (src/common) + module-local writers
-from common import cli  # noqa: E402
+sys.path.insert(0, str(Path(__file__).parent / "src"))  # module-local writers
 from writers import Embedding, Loadings, write_embeddings, write_loadings  # noqa: E402
-from phases import phase  # noqa: E402
-from obkit.logger import init_logger  # noqa: E402
 
 
 def parse_args():
-    # We own the parser; src/common/cli injects the shared contract (base args +
-    # the RDIMR stage I/O from common/schema). Method params are hand-rolled and
-    # required, so a run is reproducible from its invocation line.
-    p = argparse.ArgumentParser(description="scVI dimensionality reduction module")
-    cli.add_base_args(p)           # --output_dir, --name
-    cli.add_stage_args(p, "RDIMR")  # --rawdata_h5ad, --filtered_cellids, --filtered_featureids
-    p.add_argument("--n_latent", type=int, required=True,
-                   help="latent dimensions (>= 10: validators/five-pca wants 10 columns)")
-    p.add_argument("--n_top_genes", type=int, required=True,
-                   help="seurat_v3 HVGs to train on; 0 = all FILT-kept genes")
-    p.add_argument("--max_epochs", type=int, required=True,
-                   help="training epochs; scvi's own default is min(round(20000/n_cells*400), 400)")
-    p.add_argument("--random_seed", type=int, required=True,
-                   help="scvi.settings.seed for torch, numpy and the train/val split")
-    # Same convention as the scanpy fork's knn.py and sc3s' cluster.py: shuffle
-    # the rows, 0 = identity. It is live here in a way it is not for arpack PCA:
-    # cell order sets minibatch composition, so SGD walks a different path.
-    # Rows are put back in input order before writing, so this axis stays
-    # isolated to this stage instead of compounding with NNG's.
-    p.add_argument("--permutation_seed", type=int, default=0,
-                   help="shuffle cell order before training; 0 = identity (control)")
-    return p.parse_args()
+    return (
+        cli.schema("src/common/schema/RDIMR.json")
+        .params(
+            n_latent=int,      # >= 10: validators/five-pca wants 10 columns
+            n_top_genes=int,   # seurat_v3 HVGs to train on; 0 = all FILT-kept genes
+            max_epochs=int,
+            random_seed=int,   # scvi.settings.seed: torch, numpy and the train/val split
+            # Same convention as the scanpy fork's knn.py and sc3s' cluster.py: shuffle
+            # the rows, 0 = identity (control). It is live here in a way it is not for
+            # arpack PCA: cell order sets minibatch composition, so SGD walks a
+            # different path. Rows are put back in input order before writing, so this
+            # axis stays isolated to this stage instead of compounding with NNG's.
+            permutation_seed=int,
+        )
+        .outputs("embedding_tsv", "loadings_tsv")
+        .parse()
+    )
 
 
 def read_ids(path):
@@ -106,13 +99,15 @@ def load_counts(h5ad_path, cellids_path, featureids_path):
 def main():
     args = parse_args()
     print(f"Full command: {' '.join(sys.argv)}")
-    for k in ("output_dir", "name", "rawdata_h5ad", "filtered_cellids",
-              "filtered_featureids", "n_top_genes", "n_latent",
-              "max_epochs", "random_seed", "permutation_seed"):
-        print(f"  {k}: {getattr(args, k)}")
+    for k, v in vars(args).items():
+        if k not in ("outputs", "from_files"):
+            print(f"  {k}: {v}")
+    for oid, path in args.outputs.items():
+        print(f"  output {oid}: {path}")
 
-    Path(args.output_dir).mkdir(parents=True, exist_ok=True)
-    init_logger(str(args.output_dir))
+    out = args.outputs["embedding_tsv"]
+    loadings_out = args.outputs["loadings_tsv"]
+    init_logger(dir=str(out.parent))   # obkit-events.jsonl next to the outputs
 
     with phase("load") as attrs:
         adata = load_counts(args.rawdata_h5ad, args.filtered_cellids,
@@ -153,13 +148,10 @@ def main():
 
     with phase("write"):
         col_names = [f"PC{i + 1}" for i in range(embedding.shape[1])]
-        out = Path(args.output_dir)
-        write_embeddings(Embedding(embedding, list(cell_ids), col_names),
-                         out / f"{args.name}_embedding.tsv")
+        write_embeddings(Embedding(embedding, list(cell_ids), col_names), out)
         write_loadings(Loadings(np.full((len(gene_ids), args.n_latent), np.nan),
-                                list(gene_ids), col_names),
-                       out / f"{args.name}_loadings.tsv")
-    print(f"  wrote: {out}/{args.name}_embedding.tsv (and _loadings.tsv, NaN)")
+                                list(gene_ids), col_names), loadings_out)
+    print(f"  wrote: {out} and {loadings_out} (NaN)")
 
 
 if __name__ == "__main__":

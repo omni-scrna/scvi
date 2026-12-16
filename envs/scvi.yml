@@ -15,5 +15,5 @@ dependencies:
 - pandas >=2,<3
 - pip
 - pip:
-  - obkit>=0.0.3, <0.0.4
+  - obkit>=0.2.0, <0.3
   - scikit-misc>=0.5.2, <0.6

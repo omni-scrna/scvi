@@ -6,7 +6,7 @@ entrypoints:
 # Pointed to shared CLI helper code
 templates:
   repo: https://github.com/omni-scrna/boilerplate
-  ref: main
+  ref: api-0.8.0
   lang: python
 
 # Benchmark(s) that this module plugs into; `sync` vendors each one's schema/ dir
@@ -15,4 +15,4 @@ benchmarks:
   - name: split-stages
     repo: https://github.com/omni-scrna/split-stages-plan
     plan: benchmark_conda.yaml
-    ref: main
+    ref: api-0.8.0
