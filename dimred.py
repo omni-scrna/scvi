@@ -52,12 +52,9 @@ def parse_args():
             n_top_genes=int,   # seurat_v3 HVGs to train on; 0 = all FILT-kept genes
             max_epochs=int,
             random_seed=int,   # scvi.settings.seed: torch, numpy and the train/val split
-            # Same convention as the scanpy fork's knn.py and sc3s' cluster.py: shuffle
-            # the rows, 0 = identity (control). It is live here in a way it is not for
-            # arpack PCA: cell order sets minibatch composition, so SGD walks a
-            # different path. Rows are put back in input order before writing, so this
-            # axis stays isolated to this stage instead of compounding with NNG's.
-            permutation_seed=int,
+            permutation_seed=int,  # shuffle cell order before training; 0 = input order.
+            # Cell order sets minibatch composition, so SGD walks
+            # a different path. Output rows stay in input order.
         )
         .outputs("embedding_tsv", "loadings_tsv")
         .parse()
