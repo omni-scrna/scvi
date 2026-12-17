@@ -38,6 +38,6 @@ sync = "sh -c 'curl -fsSL https://raw.githubusercontent.com/omni-scrna/boilerpla
 dev = { features = ["dev"], no-default-feature = true }
 
 [pypi-dependencies]
-obkit = ">=0.0.3, <0.0.4"   # phase logging, same pin as the rapids module
+obkit = ">=0.2.0,<0.3"   # the entrypoint's command line + phase logging
 # seurat_v3 HVG needs it; conda-forge has no py3.14 build, PyPI has the wheel
 scikit-misc = ">=0.5.2, <0.6"

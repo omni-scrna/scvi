@@ -42,15 +42,16 @@ def write_inputs(tmp, X, tag):
     write_ids(tmp / "featureids.txt.gz", genes)
 
 
-def run(tmp, name, tag, *extra, n_top_genes=0):
+def run(tmp, name, tag, *extra, n_top_genes=0, permutation_seed=0):
     return subprocess.run([sys.executable, "dimred.py",
-                           "--output_dir", tmp, "--name", name,
+                           "--output", f"embedding_tsv={tmp / f'{name}_embedding.tsv'}",
+                           "--output", f"loadings_tsv={tmp / f'{name}_loadings.tsv'}",
                            "--rawdata_h5ad", str(tmp / f"{tag}.h5ad"),
                            "--filtered_cellids", str(tmp / "cellids.txt.gz"),
                            "--filtered_featureids", str(tmp / "featureids.txt.gz"),
                            "--n_top_genes", str(n_top_genes),
                            "--n_latent", str(N_LATENT), "--max_epochs", "2",
-                           "--random_seed", "42", *extra],
+                           "--random_seed", "42", "--permutation_seed", str(permutation_seed), *extra],
                           capture_output=True, text=True)
 
 
@@ -59,7 +60,7 @@ with tempfile.TemporaryDirectory() as t:
     write_inputs(tmp, counts, "good")
     r = run(tmp, "test", "good")
     assert r.returncode == 0, r.stderr
-    assert run(tmp, "perm", "good", "--permutation_seed", "7").returncode == 0
+    assert run(tmp, "perm", "good", permutation_seed=7).returncode == 0
     r = run(tmp, "hvg", "good", n_top_genes=N_HVG)
     assert r.returncode == 0, r.stderr
 

@@ -5,10 +5,10 @@ RDIMR (raw dimensionality reduction) stage for
 scVI VAE on raw counts and writes its latent representation as an embedding,
 so NNG and everything below it read it like any PCA arm.
 
-    dimred.py --output_dir DIR --name NAME \
-              --rawdata_h5ad FILE --filtered_cellids FILE --filtered_featureids FILE \
+    dimred.py --rawdata_h5ad FILE --filtered_cellids FILE --filtered_featureids FILE \
               --n_top_genes 2000 --n_latent 10 --max_epochs 400 --random_seed 42 \
-              [--permutation_seed 0]
+              --permutation_seed 0 \
+              --output embedding_tsv=PATH --output loadings_tsv=PATH
 
 Counts come from `layers['counts']` of `rawdata_h5ad`, restricted to the cells
 and genes FILT kept; non-integer counts are refused. No NORM or FEAT stage is
@@ -16,8 +16,8 @@ involved: the module picks `--n_top_genes` seurat_v3 HVGs on those counts
 itself (scvi-tools' recipe; 0 = all genes), so its gene set is its own, not
 a FEAT arm's.
 
-Outputs `{name}_embedding.tsv` (cells x n_latent, columns PC1..PCk) and
-`{name}_loadings.tsv` (genes x n_latent, all NaN; scVI's decoder is a
+Outputs `embedding_tsv` (cells x n_latent, columns PC1..PCk) and
+`loadings_tsv` (genes x n_latent, all NaN; scVI's decoder is a
 nonlinear MLP and has no linear loadings).
 
 ## Measured on be1
@@ -30,7 +30,7 @@ omni, 4 threads, CPU, `--n_top_genes 2000 --n_latent 10 --max_epochs 400
 ## Determinism
 
 `--random_seed` goes to `scvi.settings.seed` (torch, numpy, and the train/val
-split). `--permutation_seed` shuffles cell order before training. Unlike
+split). `--permutation_seed` shuffles cell order before training (0 = identity). Unlike
 arpack PCA this matters, because order sets minibatch composition. Rows
 are restored to input order before writing, so the axis does not compound with
 NNG's.
