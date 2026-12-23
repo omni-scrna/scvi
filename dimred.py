@@ -3,14 +3,14 @@
 
 Outputs
 -------
-  embedding_tsv  cells x n_latent, columns PC1..PCk
-  loadings_tsv   genes x n_latent, ALL NaN -- see below
+  embedding_tsv  cells x n_components, columns PC1..PCk
+  loadings_tsv   genes x n_components, ALL NaN -- see below
 
 RDIMR is the stage for methods that take raw counts and do their own
 normalization. scVI's likelihood is negative-binomial over UMI counts and it
 handles library size inside the model, so it reads layers['counts'] from
 rawdata_h5ad for the cells and genes FILT kept. Gene selection is the
-module's own: seurat_v3 HVGs on those counts (--n_top_genes), which is
+module's own: seurat_v3 HVGs on those counts (--number_selected), which is
 scvi-tools' recipe and needs no NORM stage. load_counts() refuses non-integer
 input so a DATA module that stores something else in layers['counts'] fails
 loudly.
@@ -48,8 +48,8 @@ def parse_args():
     return (
         cli.schema("src/common/schema/RDIMR.json")
         .params(
-            n_latent=int,      # >= 10: validators/five-pca wants 10 columns
-            n_top_genes=int,   # seurat_v3 HVGs to train on; 0 = all FILT-kept genes
+            n_components=int,     # >= 10: validators/five-pca wants 10 columns
+            number_selected=int,  # seurat_v3 HVGs to train on; 0 = all FILT-kept genes
             max_epochs=int,
             random_seed=int,   # scvi.settings.seed: torch, numpy and the train/val split
             permutation_seed=int,  # shuffle cell order before training; 0 = input order.
@@ -112,10 +112,10 @@ def main():
         attrs["n_cells"] = adata.n_obs
         attrs["n_genes"] = adata.n_vars
 
-    if args.n_top_genes and args.n_top_genes < adata.n_vars:
+    if args.number_selected and args.number_selected < adata.n_vars:
         with phase("hvg") as attrs:
             sc.pp.highly_variable_genes(adata, flavor="seurat_v3",
-                                        n_top_genes=args.n_top_genes, subset=True)
+                                        n_top_genes=args.number_selected, subset=True)
             attrs["n_genes"] = adata.n_vars
     cell_ids = np.array(adata.obs_names)
     gene_ids = np.array(adata.var_names)
@@ -130,12 +130,12 @@ def main():
     with phase("train") as attrs:
         scvi.settings.seed = args.random_seed
         scvi.model.SCVI.setup_anndata(adata)
-        model = scvi.model.SCVI(adata, n_latent=args.n_latent)
+        model = scvi.model.SCVI(adata, n_latent=args.n_components)
         # ponytail: CPU only. The box has one 8GB GPU that the rapids arms
         # serialize on; expose --accelerator if scVI ever needs it too.
         model.train(max_epochs=args.max_epochs, accelerator="cpu")
         latent = np.asarray(model.get_latent_representation(), dtype=np.float64)
-        attrs["n_latent"] = args.n_latent
+        attrs["n_components"] = args.n_components
         attrs["max_epochs"] = args.max_epochs
 
     # undo the permutation: the file is always in input order
@@ -146,7 +146,7 @@ def main():
     with phase("write"):
         col_names = [f"PC{i + 1}" for i in range(embedding.shape[1])]
         write_embeddings(Embedding(embedding, list(cell_ids), col_names), out)
-        write_loadings(Loadings(np.full((len(gene_ids), args.n_latent), np.nan),
+        write_loadings(Loadings(np.full((len(gene_ids), args.n_components), np.nan),
                                 list(gene_ids), col_names), loadings_out)
     print(f"  wrote: {out} and {loadings_out} (NaN)")
 
