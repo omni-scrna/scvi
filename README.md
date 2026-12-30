@@ -6,23 +6,23 @@ scVI VAE on raw counts and writes its latent representation as an embedding,
 so NNG and everything below it read it like any PCA arm.
 
     dimred.py --rawdata_h5ad FILE --filtered_cellids FILE --filtered_featureids FILE \
-              --n_top_genes 2000 --n_latent 10 --max_epochs 400 --random_seed 42 \
+              --number_selected 2000 --n_components 10 --max_epochs 400 --random_seed 42 \
               --permutation_seed 0 \
               --output embedding_tsv=PATH --output loadings_tsv=PATH
 
 Counts come from `layers['counts']` of `rawdata_h5ad`, restricted to the cells
 and genes FILT kept; non-integer counts are refused. No NORM or FEAT stage is
-involved: the module picks `--n_top_genes` seurat_v3 HVGs on those counts
+involved: the module picks `--number_selected` seurat_v3 HVGs on those counts
 itself (scvi-tools' recipe; 0 = all genes), so its gene set is its own, not
 a FEAT arm's.
 
-Outputs `embedding_tsv` (cells x n_latent, columns PC1..PCk) and
-`loadings_tsv` (genes x n_latent, all NaN; scVI's decoder is a
+Outputs `embedding_tsv` (cells x n_components, columns PC1..PCk) and
+`loadings_tsv` (genes x n_components, all NaN; scVI's decoder is a
 nonlinear MLP and has no linear loadings).
 
 ## Measured on be1
 
-omni, 4 threads, CPU, `--n_top_genes 2000 --n_latent 10 --max_epochs 400
+omni, 4 threads, CPU, `--number_selected 2000 --n_components 10 --max_epochs 400
 --random_seed 42`: 1715 cells x 2000 HVGs (of 18896 FILT genes), 2m01s wall,
 0.84 GB peak RSS. Against the 8 cell-line labels: silhouette 0.253, k-means
 (k=8) ARI 0.912; pc-scanpy (50 PCs, FEAT's 2000 genes) gives 0.265 / 0.896.

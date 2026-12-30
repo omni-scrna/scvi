@@ -49,8 +49,8 @@ def run(tmp, name, tag, *extra, n_top_genes=0, permutation_seed=0):
                            "--rawdata_h5ad", str(tmp / f"{tag}.h5ad"),
                            "--filtered_cellids", str(tmp / "cellids.txt.gz"),
                            "--filtered_featureids", str(tmp / "featureids.txt.gz"),
-                           "--n_top_genes", str(n_top_genes),
-                           "--n_latent", str(N_LATENT), "--max_epochs", "2",
+                           "--number_selected", str(n_top_genes),
+                           "--n_components", str(N_LATENT), "--max_epochs", "2",
                            "--random_seed", "42", "--permutation_seed", str(permutation_seed), *extra],
                           capture_output=True, text=True)
 
